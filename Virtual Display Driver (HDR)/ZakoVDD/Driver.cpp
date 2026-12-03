@@ -48,12 +48,21 @@ extern "C" const GUID GUID_DEVINTERFACE_ZAKO_VDD_CONTROL = ZAKO_VDD_CONTROL_GUID
 
 #define PIPE_NAME L"\\\\.\\pipe\\ZakoVDDPipe"
 
+#ifdef IDD_STRUCTURE_SIZE
 #define ZAKO_IDDCX_STRUCT_INIT(obj, type) \
 	do \
 	{ \
 		RtlZeroMemory(&(obj), sizeof(obj)); \
 		(obj).Size = IDD_STRUCTURE_SIZE(type); \
 	} while (0)
+#else
+#define ZAKO_IDDCX_STRUCT_INIT(obj, type) \
+	do \
+	{ \
+		RtlZeroMemory(&(obj), sizeof(obj)); \
+		(obj).Size = sizeof(type); \
+	} while (0)
+#endif
 
 #pragma comment(lib, "xmllite.lib")
 #pragma comment(lib, "shlwapi.lib")
@@ -99,6 +108,7 @@ EVT_IDD_CX_MONITOR_QUERY_TARGET_MODES VirtualDisplayDriverMonitorQueryModes;
 EVT_IDD_CX_MONITOR_ASSIGN_SWAPCHAIN VirtualDisplayDriverMonitorAssignSwapChain;
 EVT_IDD_CX_MONITOR_UNASSIGN_SWAPCHAIN VirtualDisplayDriverMonitorUnassignSwapChain;
 
+#if IDDCX_VERSION_MINOR >= 10
 EVT_IDD_CX_ADAPTER_QUERY_TARGET_INFO VirtualDisplayDriverEvtIddCxAdapterQueryTargetInfo;
 EVT_IDD_CX_MONITOR_SET_DEFAULT_HDR_METADATA VirtualDisplayDriverEvtIddCxMonitorSetDefaultHdrMetadata;
 EVT_IDD_CX_PARSE_MONITOR_DESCRIPTION2 VirtualDisplayDriverEvtIddCxParseMonitorDescription2;
@@ -106,6 +116,7 @@ EVT_IDD_CX_MONITOR_QUERY_TARGET_MODES2 VirtualDisplayDriverEvtIddCxMonitorQueryT
 EVT_IDD_CX_ADAPTER_COMMIT_MODES2 VirtualDisplayDriverEvtIddCxAdapterCommitModes2;
 
 EVT_IDD_CX_MONITOR_SET_GAMMA_RAMP VirtualDisplayDriverEvtIddCxMonitorSetGammaRamp;
+#endif
 
 struct
 {
@@ -179,8 +190,10 @@ int CursorMaxY = 128;
 IDDCX_XOR_CURSOR_SUPPORT XorCursorSupportLevel = IDDCX_XOR_CURSOR_SUPPORT_FULL;
 
 // Rest
+#if IDDCX_VERSION_MINOR >= 10
 IDDCX_BITS_PER_COMPONENT SDRCOLOUR = IDDCX_BITS_PER_COMPONENT_8;
 IDDCX_BITS_PER_COMPONENT HDRCOLOUR = IDDCX_BITS_PER_COMPONENT_10;
+#endif
 
 wstring ColourFormat = L"RGB";
 
@@ -2652,8 +2665,10 @@ _Use_decl_annotations_ extern "C" NTSTATUS DriverEntry(
 	// colour
 	HDRPlus = EnabledQuery(L"HDRPlusEnabled");
 	SDR10 = EnabledQuery(L"SDR10Enabled");
+#if IDDCX_VERSION_MINOR >= 10
 	HDRCOLOUR = HDRPlus ? IDDCX_BITS_PER_COMPONENT_12 : IDDCX_BITS_PER_COMPONENT_10;
 	SDRCOLOUR = SDR10 ? IDDCX_BITS_PER_COMPONENT_10 : IDDCX_BITS_PER_COMPONENT_8;
+#endif
 	ColourFormat = GetStringSetting(L"ColourFormat");
 
 	g_IsWin10OrOlder.store(DetectWin10OrOlderHost());
@@ -3053,6 +3068,7 @@ _Use_decl_annotations_
 	IddConfig.EvtIddCxMonitorAssignSwapChain = VirtualDisplayDriverMonitorAssignSwapChain;
 	IddConfig.EvtIddCxMonitorUnassignSwapChain = VirtualDisplayDriverMonitorUnassignSwapChain;
 
+#if IDDCX_VERSION_MINOR >= 10
 	if (IDD_IS_FIELD_AVAILABLE(IDD_CX_CLIENT_CONFIG, EvtIddCxAdapterQueryTargetInfo))
 	{
 		IddConfig.EvtIddCxAdapterQueryTargetInfo = VirtualDisplayDriverEvtIddCxAdapterQueryTargetInfo;
@@ -3063,6 +3079,7 @@ _Use_decl_annotations_
 		IddConfig.EvtIddCxMonitorSetGammaRamp = VirtualDisplayDriverEvtIddCxMonitorSetGammaRamp;
 	}
 	else
+#endif
 	{
 		IddConfig.EvtIddCxParseMonitorDescription = VirtualDisplayDriverParseMonitorDescription;
 		IddConfig.EvtIddCxMonitorQueryTargetModes = VirtualDisplayDriverMonitorQueryModes;
@@ -4045,6 +4062,7 @@ void SwapChainProcessor::RunCore()
 		return;
 	}
 
+#if IDDCX_VERSION_MINOR >= 9
 	// Raise GPU priority to realtime for this device to avoid starvation under heavy GPU load (IddCx 1.9+)
 	if (IDD_IS_FUNCTION_AVAILABLE(IddCxSetRealtimeGPUPriority))
 	{
@@ -4062,9 +4080,12 @@ void SwapChainProcessor::RunCore()
 			vddlog("d", "GPU priority raised to realtime for swap chain processing");
 		}
 	}
+#endif
 
+#if IDDCX_VERSION_MINOR >= 10
 	// Cache function availability check outside the loop for better performance
 	const bool useBuffer2 = IDD_IS_FUNCTION_AVAILABLE(IddCxSwapChainReleaseAndAcquireBuffer2);
+#endif
 
 	// Acquire and release buffers in a loop
 	for (;;)
@@ -4072,10 +4093,11 @@ void SwapChainProcessor::RunCore()
 		ComPtr<IDXGIResource> AcquiredBuffer;
 
 		// Ask for the next buffer from the producer
-		IDARG_IN_RELEASEANDACQUIREBUFFER2 BufferInArgs = {};
-		BufferInArgs.Size = sizeof(BufferInArgs);
 		IDXGIResource *pSurface;
 
+#if IDDCX_VERSION_MINOR >= 10
+		IDARG_IN_RELEASEANDACQUIREBUFFER2 BufferInArgs = {};
+		BufferInArgs.Size = sizeof(BufferInArgs);
 		if (useBuffer2)
 		{
 			IDARG_OUT_RELEASEANDACQUIREBUFFER2 Buffer = {};
@@ -4083,6 +4105,7 @@ void SwapChainProcessor::RunCore()
 			pSurface = Buffer.MetaData.pSurface;
 		}
 		else
+#endif
 		{
 			IDARG_OUT_RELEASEANDACQUIREBUFFER Buffer = {};
 			hr = IddCxSwapChainReleaseAndAcquireBuffer(m_hSwapChain, &Buffer);
@@ -4779,11 +4802,13 @@ void IndirectDeviceContext::InitAdapter()
 		ZAKO_IDDCX_STRUCT_INIT(AdapterCaps, IDDCX_ADAPTER_CAPS);
 	}
 
+#if IDDCX_VERSION_MINOR >= 10
 	if (IDD_IS_FUNCTION_AVAILABLE(IddCxSwapChainReleaseAndAcquireBuffer2))
 	{
 		AdapterCaps.Flags = IDDCX_ADAPTER_FLAGS_CAN_PROCESS_FP16;
 		logStream << "FP16 processing capability detected.";
 	}
+#endif
 
 	// Win10's IddCx0102 path does not expose a VRR adapter capability. Keep a
 	// persisted true value harmless instead of reinterpreting 0x4 as VRR;
@@ -5490,6 +5515,7 @@ void IndirectDeviceContext::CommitModes(const IDARG_IN_COMMITMODES* pInArgs)
 	}
 }
 
+#if IDDCX_VERSION_MINOR >= 10
 void IndirectDeviceContext::CommitModes2(const IDARG_IN_COMMITMODES2* pInArgs)
 {
 	if (!pInArgs || !pInArgs->pPaths)
@@ -5522,6 +5548,7 @@ void IndirectDeviceContext::CommitModes2(const IDARG_IN_COMMITMODES2* pInArgs)
 		}
 	}
 }
+#endif
 
 void IndirectDeviceContext::UpdateMonitorHdrMetadata(IDDCX_MONITOR Monitor, bool isHdr, float maxNits, float minNits, float maxFALL)
 {
@@ -5681,8 +5708,10 @@ bool IndirectDeviceContext::RecreateMonitor(unsigned int index)
 
 int IndirectDeviceContext::RefreshMonitorModes(bool refreshMonitorDescription)
 {
+#if IDDCX_VERSION_MINOR >= 10
 	// Forward declaration: defined later in this TU.
 	void CreateTargetMode2(IDDCX_TARGET_MODE2 & Mode, UINT Width, UINT Height, UINT VSyncNum, UINT VSyncDen);
+#endif
 
 	// Snapshot mode list under data lock and rebuild s_KnownMonitorModes2 so
 	// both paths below (and any subsequent monitor arrival) observe the same
@@ -5743,6 +5772,7 @@ int IndirectDeviceContext::RefreshMonitorModes(bool refreshMonitorDescription)
 		return refreshed;
 	}
 
+#if IDDCX_VERSION_MINOR >= 10
 	// Lightweight path: push the mode list to live IDDCX_MONITOR objects via
 	// IddCxMonitorUpdateModes2, avoiding the DWM window rearrangement that
 	// follows departure + arrival. Requires IddCx >= 1.10.
@@ -5795,6 +5825,10 @@ int IndirectDeviceContext::RefreshMonitorModes(bool refreshMonitorDescription)
 	        << " monitors with " << targetModes.size() << " modes (no departure)";
 	vddlog("i", summary.str().c_str());
 	return refreshed;
+#else
+	vddlog("w", "RefreshMonitorModes: IddCxMonitorUpdateModes2 not available in IddCx 1.4 build");
+	return -1;
+#endif
 }
 
 #pragma endregion
@@ -5964,6 +5998,7 @@ void CreateTargetMode(IDDCX_TARGET_MODE &Mode, UINT Width, UINT Height, UINT VSy
 	CreateTargetMode(Mode.TargetVideoSignalInfo.targetVideoSignalInfo, Width, Height, VSyncNum, VSyncDen);
 }
 
+#if IDDCX_VERSION_MINOR >= 10
 void CreateTargetMode2(IDDCX_TARGET_MODE2 &Mode, UINT Width, UINT Height, UINT VSyncNum, UINT VSyncDen)
 {
 	stringstream logStream;
@@ -6003,6 +6038,7 @@ void CreateTargetMode2(IDDCX_TARGET_MODE2 &Mode, UINT Width, UINT Height, UINT V
 
 	CreateTargetMode(Mode.TargetVideoSignalInfo.targetVideoSignalInfo, Width, Height, VSyncNum, VSyncDen);
 }
+#endif
 
 _Use_decl_annotations_
 	NTSTATUS
@@ -6091,6 +6127,7 @@ _Use_decl_annotations_
 	return STATUS_SUCCESS;
 }
 
+#if IDDCX_VERSION_MINOR >= 10
 _Use_decl_annotations_
 	NTSTATUS
 	VirtualDisplayDriverEvtIddCxAdapterQueryTargetInfo(
@@ -6385,5 +6422,6 @@ _Use_decl_annotations_
 
 	return STATUS_SUCCESS;
 }
+#endif
 
 #pragma endregion
